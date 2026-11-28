@@ -1,0 +1,19 @@
+generate_random:
+; basically its an LCG ( linear Congruetion Generator with formula Xn+1 = (aXn + c) % m 
+; we can choose any numbers for constants such that c and m are relativly prime 
+; a-1 must be divisble by every prime factor of m 
+; if m is divisble by 4 then a-1 must be divisible by it 
+; so we use Xn = (25173X + 13849) % 65536 
+push bx
+push dx
+
+mov ax, [random_seed]
+mov bx, 25173
+mul bx
+
+add ax, 13849
+mov [random_seed], ax
+
+pop dx
+pop bx
+ret
