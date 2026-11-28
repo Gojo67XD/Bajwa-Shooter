@@ -230,6 +230,8 @@ pop ax
 pop bp 
 ret 4 ; for 2 parameters upp and low offsets arr 
 
+
+; ----------------------------------------------- move enemies -------------------------------------------------------
 move_enemies:
 ; the concept i am going to use is that i will keep moving the ships right until the right most is on the last col 
 ; then we lower by 1 row and move left until we at the 0 col and vice versa  
@@ -257,6 +259,7 @@ add si , 2
 dec cx 
 cmp cx , 0 
 jne checkenemyindfirst
+mov word [upperenemystatus] , 0 ; sets a flag that all enemies in upper row are dead we use it for bombing 
 jmp choose_only_lower
 
 save_upp_offset:
@@ -273,6 +276,7 @@ add si , 2
 dec cx 
 cmp cx , 0 
 jne checkenemyindfirstlower 
+mov word [lowerenemystatus] , 0 ; sets a flah that all enemies in lower row are dead 
 jmp choose_only_upper 
  
 save_low_offset:
@@ -294,8 +298,8 @@ jb lowerenemyhaslead
 mov dx , [firstupperalivecol] 
 lowerenemyhaslead:
 cmp dx , 0 ; if dx has 0 means the enemies are on col 0 
-jne checkrightedge ; means they hit the left edge 
-jmp leftedgehit 
+je leftedgehit  ; means they hit the left edge 
+jmp checkrightedge
 
 choose_only_upper:
 mov ax , [firstupperalive] 
@@ -835,6 +839,265 @@ pop es
 pop ax 
 ret 
 
+; ---------------------------------------------------- bomb ----------------------------------------------------
+draw_bomb:
+; the offset of the enemy who fired the bomb will be passed as parameter 
+push bp 
+mov bp , sp 
+push ax 
+push bx 
+push cx
+push dx 
+push si 
+push di 
+push es 
+pushf 
+
+mov word [isbombactive] , 1
+mov di , [bp+4] ; offset of the enemy 
+add di , 4 ; mov di to the center of the enemy 
+add di , 160 ; mov di to next line 
+mov word [bomboffset] , di ; storing the bomboffset for later use 
+mov ax , 0xb800 
+mov es , ax 
+cld 
+mov ah , [bombattr] 
+mov al , [bombchar] 
+stosw ; we drew the bomb 
+
+popf 
+pop es 
+pop di 
+pop si 
+pop dx 
+pop cx 
+pop bx 
+pop ax 
+pop bp 
+ret 2 ; 2 for the enemy parameter 
+
+remove_bomb:
+; we wil get the bomb offset as parameter 
+push bp 
+mov bp , sp 
+push ax 
+push bx 
+push cx
+push dx 
+push si 
+push di 
+push es 
+pushf 
+
+mov di , [bp+4] ; point to bomb offset 
+mov ax , 0xb800 
+mov es , ax 
+cld 
+mov ax , 0x0720 ; cleaning 
+stosw 
+
+popf 
+pop es 
+pop di 
+pop si 
+pop dx 
+pop cx 
+pop bx 
+pop ax 
+pop bp 
+ret 2 ; for bomb offset 
+
+move_bomb:
+; bomb offset as parameter 
+; we clear previous loc , add 160 and then draw 
+; also check for boundry 
+push bp 
+mov bp , sp 
+push ax 
+push bx 
+push cx
+push dx 
+push si 
+push di 
+push es 
+pushf
+
+mov ax , [bp+4] 
+push ax ; push to call for remove bomb
+call remove_bomb
+
+mov di , [bp+4] ; bullet offset 
+add di , 160 ; next line
+push di 
+call bomb_collision
+cmp word [bombcollisionflag] , 1 
+je collision_occured 
+ 
+cmp di , 3520 ; 22 row the boundry 
+jae bomb_hasreached_floor
+
+mov word [bomboffset] , di ; storing new offset 
+mov ax , 0xb800 
+mov es , ax 
+mov ah , [bombattr] 
+mov al , [bombchar]
+cld 
+stosw  
+jmp bomb_moved 
+
+bomb_hasreached_floor:
+collision_occured:
+; means last line so we gotta remove it 
+mov word [isbombactive] , 0 
+mov word [bombcollisionflag] , 0 ; reset collision flag 
+
+bomb_moved:
+popf 
+pop es 
+pop di 
+pop si 
+pop dx
+pop cx 
+pop bx 
+pop ax 
+pop bp 
+ret 2 ; for 1 parameter 
+
+bomb_collision:
+; bomb offset at +4 
+push bp 
+mov bp , sp 
+push ax 
+push bx 
+push cx
+push dx 
+push si 
+push di 
+push es 
+pushf
+
+mov di , [bp+4] ; bullet offset
+mov ax , [playerY] ; the top y cord 
+sub ax , 4 ; left most Y 
+mov cx , enemylen ; sprite num [5] 
+
+checkallupper_sprite: ; checks all upper sprite with bullet 
+cmp di , ax 
+je bomb_player_collision_detected 
+add ax , 2 ; next loc 
+loop checkallupper_sprite 
+
+mov ax , [playerleftX]  ; left lower side 
+cmp di , ax 
+je bomb_player_collision_detected
+
+mov ax , [playerrightX]  ; right lower side 
+cmp di , ax 
+je bomb_player_collision_detected 
+
+jmp no_bombplayer_collision 
+
+bomb_player_collision_detected:
+mov word [bombcollisionflag] , 1 
+; call remove_life function to reduce player life 
+
+no_bombplayer_collision:
+popf 
+pop es 
+pop di 
+pop si 
+pop dx
+pop cx 
+pop bx 
+pop ax 
+pop bp 
+ret 2
+
+drop_bomb:
+push bp 
+mov bp , sp 
+push ax 
+push bx 
+push cx
+push dx 
+push si 
+push di 
+push es 
+pushf
+
+
+cmp word [lowerenemystatus] , 0 ; check if all the eneimes in lower array is dead 
+je bomb_from_upper
+
+mov bx , enemyBottomOffsets ; bx now points to bottom array 
+gen_random:
+call generate_random ; dx has a num from 0 - 5 
+
+mov di , dx ; di now has the index 
+shl di , 1 ; multiply di by 2 to convert it to offset 
+mov ax , [bx+di] 
+cmp ax , -1 
+je gen_random
+
+push ax 
+call draw_bomb 
+jmp bomb_dropped 
+
+bomb_from_upper:
+cmp word [upperenemystatus] , 0 ; all enemy dead 
+je bomb_dropped 
+
+mov bx , enemyTopOffsets 
+
+gen_random_upp:
+call generate_random 
+
+mov di , dx 
+shl di , 1 
+mov ax , [bx+di] 
+cmp ax , -1 
+je gen_random_upp 
+
+push ax 
+call draw_bomb 
+jmp bomb_dropped 
+
+
+bomb_dropped: 
+popf 
+pop es 
+pop di 
+pop si 
+pop dx
+pop cx 
+pop bx 
+pop ax 
+pop bp 
+ret 
+;-------------------------------------------------- random generation algo --------------------------------
+generate_random:
+; basically its an LCG ( linear Congruetion Generator with formula Xn+1 = (aXn + c) % m 
+; we can choose any numbers for constants such that c and m are relativly prime 
+; a-1 must be divisble by every prime factor of m 
+; if m is divisble by 4 then a-1 must be divisible by it 
+; so we use Xn = (25173X + 13849) % 65536 
+push bx
+push ax
+
+mov ax, [random_seed]
+mov bx, 25173
+mul bx
+
+add ax, 13849
+mov [random_seed], ax
+
+xor dx , dx 
+mov bx , 6 ; for range ( 0 - 5 ) 
+div bx ; now dx has a number between 0 and 5 
+
+pop ax
+pop bx
+ret
 
 ; ----------------------------------------------- bullets --------------------------------------
 
@@ -959,11 +1222,14 @@ pop ds
 
 ;cmp byte [cs:gameRunning], 1
 ;jne bulletintdone
-cmp word [cs:gameover] , 1 
-je bulletintdone 
 
+cmp word [cs:gameover] , 1 
+jne bulletisrtaskperform 
+jmp bulletintdone 
+
+bulletisrtaskperform:
 inc word [cs:enemytick] 
-cmp word [cs:enemytick] , 4       ; enemy movement tick 
+cmp word [cs:enemytick] , 1      ; enemy movement tick 
 jne checkbulletsection 
 
 mov word [ cs:enemytick] , 0 
@@ -978,11 +1244,13 @@ mov ax , enemyBottomOffsets
 push ax
 call player_enemy_collision 
 cmp word [cs:gameover] , 1 
-je bulletintdone 
+jne continuethissection
+jmp bulletintdone 
 
+continuethissection:
 checkbulletsection:
 cmp word [cs:isbulletactive] , 1
-jne bulletintdone
+jne bombtimerarea
 
 inc word [cs:bullettick] 
 cmp word [cs:bullettick] , 1
@@ -1001,6 +1269,32 @@ mov ax , [cs:bulletoffset]
 push ax 
 call enemy_collision_detection 
 mov word [cs:bullettick] , 0 
+
+bombtimerarea:
+inc word [cs:bombtimertick]
+cmp word [cs:bombtimertick] , 54
+jne check_bomb_movement
+
+mov word [cs:bombtimertick] , 0
+
+cmp word [cs:isbombactive] , 1
+je check_bomb_movement
+
+call drop_bomb
+
+check_bomb_movement:
+cmp word [cs:isbombactive] , 1
+jne bulletintdone
+
+inc word [cs:bombtick]
+cmp word [cs:bombtick] , 4
+jne bulletintdone
+
+mov word [cs:bombtick] , 0
+mov ax , [cs:bomboffset]
+push ax
+call move_bomb
+
 
 bulletintdone:
 
@@ -1190,6 +1484,14 @@ bullettick: dw 0
 bulletoffset: dw 0 
 isbulletactive:dw 0 
 
+; bomb 
+bombchar: db 0x2A ; * 
+bombattr: db 0x0C ; bright red 
+bomboffset: dw 0 
+isbombactive: dw 0 
+bombtick: dw 0 
+bombcollisionflag: dw 0 ; 0 means no collision 1 means collision 
+
 ; enemies 
 enemyTopSprite:  db '\<o>/' ; enemy top design 
 enemylen: equ $ - enemyTopSprite ; constant for enemy length  
@@ -1208,12 +1510,16 @@ lastuppoffset: dw 0
 lastlowoffset: dw 0 
 lastuppoffsetcol: dw 0 
 
-
+random_seed: dw 0ACE1h
 
 
 ; movment flag 
 directionofmov: dw 1 ; 1 means right 0 means left 
 gameRunning: db 1
 hasesccome: dw 0 
+upperenemystatus: dw 1 
+lowerenemystatus: dw 1 
+bombtimertick: dw 0 
+
 
 gameover: dw 0 ; 1 means gameover 0 means no 
