@@ -1,3 +1,4 @@
+;-------------------------------------------------- random generation algo --------------------------------
 generate_random:
 ; basically its an LCG ( linear Congruetion Generator with formula Xn+1 = (aXn + c) % m 
 ; we can choose any numbers for constants such that c and m are relativly prime 
@@ -5,7 +6,7 @@ generate_random:
 ; if m is divisble by 4 then a-1 must be divisible by it 
 ; so we use Xn = (25173X + 13849) % 65536 
 push bx
-push dx
+push ax
 
 mov ax, [random_seed]
 mov bx, 25173
@@ -14,6 +15,10 @@ mul bx
 add ax, 13849
 mov [random_seed], ax
 
-pop dx
+xor dx , dx 
+mov bx , 6 ; for range ( 0 - 5 ) 
+div bx ; now dx has a number between 0 and 5 
+
+pop ax
 pop bx
 ret
